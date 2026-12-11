@@ -268,13 +268,18 @@ fun HomeScreen(
                         .sumOf { transaction -> transaction.amountCents }
                     val pageBalance = pageTotalIncome - pageTotalExpense
 
-                    Column(
+                    // The pie chart background is a fixed layer that never resizes or translates
+                    // with the history reveal: the sheet overlays it from the bottom instead of
+                    // squeezing it, so the chart stays in place (below the MonthTicker) while the
+                    // history grows over it.
+                    Box(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(12.dp),
+                                .fillMaxSize()
+                                .padding(12.dp)
+                                .padding(bottom = BalanceBoxHeight),
                         ) {
                             ExpensePieChart(
                                 slices = pageExpenseSlices,
@@ -291,14 +296,14 @@ fun HomeScreen(
                                     onAddExpenseForCategory(categoryName)
                                 },
                             )
-                            // Dimming overlay: as the user drags up to reveal the history sheet, the
-                            // pie chart section darkens proportionally with the reveal offset. It is a
-                            // dark overlay, not an alpha fade, so the section stays faintly visible
-                            // (at worst ~45% brightness) instead of disappearing.
+                            // Blackout overlay: as the user drags up to reveal the history sheet, the
+                            // pie chart darkens proportionally with the reveal offset and reaches
+                            // fully black at full reveal (offset = 1f). Dragging back down reverses
+                            // the effect and restores the chart to its normal, fully visible state.
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.55f * historyRevealOffset)),
+                                    .background(Color.Black.copy(alpha = historyRevealOffset)),
                             )
                         }
 
@@ -309,8 +314,10 @@ fun HomeScreen(
                             historyRevealOffset = historyRevealOffset,
                             onHistoryOffsetChange = onHistoryOffsetChange,
                             onToggleHistoryFull = onToggleHistoryFull,
-                                                    month = month,
-                            modifier = Modifier.fillMaxWidth(),
+                            month = month,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter),
                         )
                     }
                 }
@@ -415,7 +422,7 @@ private fun BalanceAndHistorySheet(
         }
     }
 
-    val balanceBoxHeightDp = 70.dp
+    val balanceBoxHeightDp = BalanceBoxHeight
     val sheetHeightDp = 500.dp
 
     // pointerInput(Unit) below runs once and captures its surroundings; reading the plain
@@ -789,6 +796,13 @@ private fun GroupingToggle(
         }
     }
 }
+
+/**
+ * Height of the always-visible balance row of the transaction history sheet. The pie chart
+ * background is padded by exactly this amount at the bottom, so the chart never extends under
+ * the balance row and keeps the same position and size while the sheet grows over it.
+ */
+internal val BalanceBoxHeight = 70.dp
 
 /**
  * State of [groupName] after its header was clicked: that group's accordion flips on its own,

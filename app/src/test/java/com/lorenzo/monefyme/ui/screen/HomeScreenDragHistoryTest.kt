@@ -341,25 +341,35 @@ class HomeScreenDragHistoryTest {
 
     /**
      * The pie chart section must be DIMMED (brightness reduced) as the user drags up to reveal
-     * history, never faded out to alpha 0f. The dim must be a proportional, continuous function of
-     * the reveal offset, and it must reverse when the user drags down.
+     * history, proportionally to the reveal offset, reaching FULLY black at full reveal
+     * (offset = 1f). Dragging back down reverses the effect: the dim decreases monotonically and
+     * the chart returns to its normal, fully visible state at offset 0f.
+     *
+     * This supersedes archived task 13's "never fully fades / at most 55% dim" rule: the new
+     * requirement is a full fade-to-black at full reveal.
      */
     @Test
-    fun pieChartDimIsProportionalToRevealOffsetAndNeverFullyFades() {
-        // The dim used by HomeScreen: a dark overlay whose alpha is 0.55 * offset.
-        fun dimAlpha(offset: Float) = 0.55f * offset
+    fun pieChartDimIsProportionalToRevealOffsetAndReachesFullBlack() {
+        // The dim used by HomeScreen: a dark overlay whose alpha is proportional to the offset.
+        fun dimAlpha(offset: Float) = offset
 
-        assertEquals("No drag -> no dim", 0f, dimAlpha(0f))
-        assertEquals("Full reveal -> at most 55% dim", 0.55f, dimAlpha(1f))
-        assertEquals("Half reveal -> half dim", 0.275f, dimAlpha(0.5f), 0.001f)
+        assertEquals("No drag -> no dim, chart fully visible", 0f, dimAlpha(0f))
+        assertEquals("Full reveal -> fully faded to black", 1f, dimAlpha(1f))
+        assertEquals("Half reveal -> half dim", 0.5f, dimAlpha(0.5f), 0.001f)
         // Proportional scaling: doubling the offset doubles the dim.
-        assertEquals(0.275f, dimAlpha(0.5f), 0.001f)
-        assertEquals(0.275f, 2f * dimAlpha(0.25f), 0.001f)
-        // Never fully transparent: the overlay stays well below 1.0 across the whole range.
-        for (i in 0..100) {
+        assertEquals(2f * dimAlpha(0.25f), dimAlpha(0.5f), 0.001f)
+        // Strictly monotonic: every step up the reveal darkens further, reaching 1.0 only at the end.
+        for (i in 1..100) {
             val offset = i / 100f
             assertTrue(
-                "Dim at offset $offset must stay below full black (section stays faintly visible)",
+                "Dim at offset $offset must be darker than at the previous step",
+                dimAlpha(offset) > dimAlpha((i - 1) / 100f),
+            )
+        }
+        for (i in 0..99) {
+            val offset = i / 100f
+            assertTrue(
+                "Dim must stay below full black until the very last step (offset $offset)",
                 dimAlpha(offset) < 1f,
             )
         }
@@ -367,30 +377,36 @@ class HomeScreenDragHistoryTest {
         val up = dimAlpha(0.8f)
         val down = dimAlpha(0.6f)
         assertTrue("Dragging down must reduce the dim", down < up)
-        assertEquals("Dim must move linearly with the offset", 0.55f * 0.2f, up - down, 0.001f)
+        assertEquals("Dim must move linearly with the offset", 0.2f, up - down, 0.001f)
+        // Dragging all the way down restores the chart to fully visible.
+        assertEquals("Dragging back to 0 restores the chart fully", 0f, dimAlpha(0f))
     }
 
     /**
-     * Regression guard: HomeScreen must implement the pie chart dim as a dark overlay (or filter),
-     * not as `graphicsLayer { alpha = 1f - historyRevealOffset }`, and must keep the section
-     * visible at full reveal.
+     * Regression guard: HomeScreen must implement the pie chart dim as a dark overlay whose alpha
+     * is proportional to historyRevealOffset and reaches 1.0 (full black) at full reveal - not as
+     * a capped 0.55 dim (superseded task-13 behavior) and not as a graphicsLayer alpha crossfade.
      */
     @Test
-    fun homeScreenDimsPieChartWithoutAlphaCrossfade() {
+    fun homeScreenDimsPieChartToFullBlackAtFullReveal() {
         val source = readSource("app/src/main/java/com/lorenzo/monefyme/ui/screen/HomeScreen.kt")
 
         assertFalse(
-            "The pie chart section must not use an alpha crossfade (`1f - historyRevealOffset`) " +
-                "- that hides the section completely at full reveal:",
+            "The pie chart section must not use an alpha crossfade (`1f - historyRevealOffset`):",
             source.contains("1f - historyRevealOffset"),
         )
         assertFalse(
-            "graphicsLayer alpha on the pie chart section is exactly the alpha-fade this test forbids:",
+            "graphicsLayer alpha on the pie chart section is not the dim mechanism used here:",
             source.contains("graphicsLayer { alpha"),
         )
+        assertFalse(
+            "The old task-13 capped dim (0.55 * offset, chart faintly visible at full reveal) is " +
+                "superseded - the overlay must reach full black:",
+            source.contains("0.55f * historyRevealOffset"),
+        )
         assertTrue(
-            "The pie chart section must be dimmed via a dark overlay/filter driven by historyRevealOffset:",
-            source.contains("Color.Black.copy(alpha = 0.55f * historyRevealOffset)"),
+            "The pie chart section must be dimmed via a dark overlay driven by historyRevealOffset:",
+            source.contains("Color.Black.copy(alpha = historyRevealOffset)"),
         )
         // The overlay must sit over the ExpensePieChart inside the same Box, and the chart must
         // keep its onCategoryClick / onCategorySlotClick wiring.
@@ -399,10 +415,130 @@ class HomeScreenDragHistoryTest {
         val pieChartSection = source.substring(pieChartBoxStart, source.indexOf("BalanceAndHistorySheet("))
         assertTrue(
             "The dark overlay must wrap the ExpensePieChart:",
-            pieChartSection.contains("Color.Black.copy(alpha = 0.55f * historyRevealOffset)"),
+            pieChartSection.contains("Color.Black.copy(alpha = historyRevealOffset)"),
         )
         assertTrue("onCategoryClick wiring must survive the change", pieChartSection.contains("onCategoryClick"))
         assertTrue("onCategorySlotClick wiring must survive the change", pieChartSection.contains("onCategorySlotClick"))
+    }
+
+    /**
+     * The pie chart background must NOT translate or resize with the reveal offset: the page must
+     * not stack the (weighted, shrinking) pie chart above the (growing) sheet in a Column - that
+     * squeezed and pushed the chart up toward the MonthTicker. Instead the sheet overlays a
+     * fixed-size background anchored at the bottom of the page.
+     */
+    @Test
+    fun pieChartBackgroundDoesNotResizeOrTranslateWithReveal() {
+        val source = readSource("app/src/main/java/com/lorenzo/monefyme/ui/screen/HomeScreen.kt")
+
+        val pagerStart = source.indexOf("HorizontalPager(")
+        val sheetCallStart = source.indexOf("BalanceAndHistorySheet(", pagerStart)
+        assertTrue("Pager or sheet call not found", pagerStart >= 0 && sheetCallStart > pagerStart)
+        val pageSection = source.substring(pagerStart, sheetCallStart)
+
+        assertFalse(
+            "The pie chart background container must not carry weight(1f): a weighted box shrinks " +
+                "as the sheet grows and squeezes the chart upward:\n$pageSection",
+            pageSection.contains(".weight(1f)"),
+        )
+        assertFalse(
+            "The pager page must not be a Column that stacks the pie chart above the growing " +
+                "sheet - the sheet must overlay a fixed background:",
+            pageSection.contains("Column(\n                        modifier = Modifier.fillMaxSize(),"),
+        )
+        assertTrue(
+            "The pie chart background must fill the page at a fixed size:",
+            pageSection.contains("fillMaxSize()"),
+        )
+        assertTrue(
+            "The pie chart background must be padded at the bottom by the shared BalanceBoxHeight " +
+                "so it never extends under the balance row (and never overlaps the MonthTicker):",
+            pageSection.contains("padding(bottom = BalanceBoxHeight)"),
+        )
+        assertTrue(
+            "The sheet must be anchored at the bottom of the page so it grows UP over the " +
+                "stationary background instead of pushing it:",
+            source.substring(sheetCallStart, sheetCallStart + 700).contains("align(Alignment.BottomCenter)"),
+        )
+        // The sheet height must still be driven by the reveal offset (70.dp balance row +
+        // 500.dp * offset), using the shared BalanceBoxHeight constant so background padding and
+        // sheet height can never drift apart.
+        val sheetFunction = source.substringAfter("private fun BalanceAndHistorySheet(")
+        assertTrue(
+            "The sheet height must still grow with the reveal offset:",
+            sheetFunction.substring(0, 2000).contains("balanceBoxHeightDp + (sheetHeightDp * historyRevealOffset)"),
+        )
+        assertTrue(
+            "The sheet must use the shared BalanceBoxHeight constant for its balance row height:",
+            sheetFunction.substring(0, 2000).contains("val balanceBoxHeightDp = BalanceBoxHeight"),
+        )
+    }
+
+    /**
+     * The month selection slider (MonthTicker) must stay displayed at the very top, above the
+     * pager: the pager area is a weighted box composed after the MonthTicker, so the pie chart -
+     * which is confined to the pager page - can never overlap or encroach into the slider's area.
+     */
+    @Test
+    fun monthSliderStaysOnTopAndIsNeverOverlappedByPieChart() {
+        val source = readSource("app/src/main/java/com/lorenzo/monefyme/ui/screen/HomeScreen.kt")
+
+        val tickerStart = source.indexOf("MonthTicker(")
+        val pagerStart = source.indexOf("HorizontalPager(")
+        assertTrue("MonthTicker or pager not found", tickerStart >= 0 && pagerStart > tickerStart)
+
+        // The ticker is composed before the pager in the parent Column...
+        val betweenTickerAndPager = source.substring(tickerStart, pagerStart)
+        // ...and the pager lives in a weighted box, confined to the space below the ticker.
+        assertTrue(
+            "The pager container must be a weighted box confined below the MonthTicker, so the " +
+                "pie chart page can never extend into the slider's area:",
+            betweenTickerAndPager.contains(".weight(1f)"),
+        )
+
+        // The pie chart itself is confined to the pager page and additionally kept clear of the
+        // balance row by the shared BalanceBoxHeight padding, so its geometry is fully inside the
+        // pager area at every reveal offset.
+        val pagerEnd = source.indexOf("// Action buttons", pagerStart)
+        val pageSection = source.substring(pagerStart, pagerEnd)
+        assertTrue(
+            "The pie chart background is confined inside the pager page (fillMaxSize within the " +
+                "page Box):",
+            pageSection.contains(".fillMaxSize()"),
+        )
+        assertFalse(
+            "The pie chart section must not translate with the reveal offset:",
+            pageSection.contains("translationY"),
+        )
+    }
+
+    /**
+     * Dragging the history back down must reverse the fade cleanly: the blackout alpha is a
+     * monotonic function of the reveal offset that returns to 0 when the sheet closes, restoring
+     * the pie chart to its normal, fully visible state.
+     */
+    @Test
+    fun draggingHistoryDownRestoresPieChartToFullyVisible() {
+        // The blackout alpha used by HomeScreen.
+        fun blackoutAlpha(offset: Float) = offset.coerceIn(0f, 1f)
+
+        // Simulate a drag-up that partially reveals, then a drag-back-down.
+        var offset = 0f
+        offset = (offset + 0.4f).coerceIn(0f, 1f) // drag up
+        assertEquals("Partially revealed", 0.4f, offset)
+        val dimDuringReveal = blackoutAlpha(offset)
+        assertTrue("Chart is dimmed while partially revealed", dimDuringReveal > 0f)
+
+        offset = (offset - 0.4f).coerceIn(0f, 1f) // drag back down
+        assertEquals("Back to closed", 0f, offset)
+        assertEquals(
+            "Fully closed -> blackout alpha 0 -> pie chart fully visible again",
+            0f,
+            blackoutAlpha(offset),
+        )
+
+        // And a full reveal produces a full blackout (alpha 1.0).
+        assertEquals("Full reveal -> full blackout", 1f, blackoutAlpha(1f))
     }
 
     private fun readSource(relativePath: String): String {

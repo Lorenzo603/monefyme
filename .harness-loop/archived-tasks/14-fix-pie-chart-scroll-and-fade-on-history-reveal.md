@@ -1,6 +1,6 @@
 ---
-status: todo
-attempts: 1
+status: done
+attempts: 2
 title: "Home screen: pie chart section scrolls up with the history sheet and stays visible instead of fading to black"
 source: backlog.md
 depends_on: nothing
@@ -96,3 +96,36 @@ The pie chart dim **should** be proprtional to the reveal, but the problem is th
 - [ ] Dragging down restores the pie chart screen to its normal, fully visible state
 - [ ] Old task-13 dim tests updated to the new behavior (not deleted/weakened); new tests added
 - [ ] `./gradlew testDebugUnitTest` is green, with tests updated/added
+
+## Run log
+
+-   - `BalanceAndHistorySheet` is now anchored with `align(Alignment.BottomCenter)`, so it grows *up over* the stationary background instead of pushing the chart up.
+-   - Blackout overlay alpha changed from `0.55f * historyRevealOffset` (task-13's capped dim) to `historyRevealOffset`, so the chart is proportionally dimmed and **fully black at full reveal** (offset = 1f); dragging down reverses it cleanly back to 0.
+-   - The sheet's balance-row height now uses the same `BalanceBoxHeight` constant so background padding and sheet geometry can't drift apart. Drag logic, `historyRevealOffset` contract, and all test tags untouched.
+-   **`app/src/test/java/com/lorenzo/monefyme/ui/screen/HomeScreenDragHistoryTest.kt`**
+-   - Updated `pieChartDimIsProportionalToRevealOffsetAndNeverFullyFades` → `pieChartDimIsProportionalToRevealOffsetAndReachesFullBlack` (proportional, monotonic, alpha 1.0 at full reveal, restores at 0).
+-   - Updated `homeScreenDimsPieChartWithoutAlphaCrossfade` → `homeScreenDimsPieChartToFullBlackAtFullReveal` (forbids the old 0.55 cap, requires the full-black overlay, keeps click-wiring guards).
+-   - Added `pieChartBackgroundDoesNotResizeOrTranslateWithReveal` (no `weight(1f)`/Column stacking in the page, fixed-size background, `BalanceBoxHeight` padding, bottom-anchored sheet, height still offset-driven).
+-   - Added `monthSliderStaysOnTopAndIsNeverOverlappedByPieChart` (ticker composed before the weighted pager area, no translation in the page section).
+-   - Added `draggingHistoryDownRestoresPieChartToFullyVisible` (drag up/down reverses the blackout; full reveal = full blackout).
+-   Verified with `./gradlew testDebugUnitTest` — BUILD SUCCESSFUL, 311 tests green.
+-   STATUS: DONE Fixed HomeScreen pie-chart/history-sheet layout (fixed pie-chart background with bottom-anchored overlaying sheet, full fade-to-black at full reveal) in app/src/main/java/com/lorenzo/monefyme/ui/screen/HomeScreen.kt; updated task-13 dim tests and added 3 new tests in HomeScreenDragHistoryTest.kt; ./gradlew testDebugUnitTest passes (311 tests)
+-   Now let me check other tests referencing HomeScreen internals:
+-   Now I'll make the layout change in `HomeScreen.kt`:
+-   Now update the tests in `HomeScreenDragHistoryTest.kt`:
+-   Both assertions fall within the 2000-char window. Now run the tests:
+-   The 600-char window truncates the needle (it ends at offset 605). Widening to 700:
+-   All tests pass. Summary of changes:
+-   **`app/src/main/java/com/lorenzo/monefyme/ui/screen/HomeScreen.kt`**
+-   - Pager page restructured from a `Column` (weighted pie chart + growing sheet stacked) into a `Box`: the pie chart background is now a fixed `fillMaxSize()` layer padded at the bottom by a new shared `BalanceBoxHeight` constant (70.dp), so it never resizes, translates, or gets squeezed as the sheet grows — and can never reach the `MonthTicker` area (the pager itself stays in the weighted box below the ticker).
+-   - `BalanceAndHistorySheet` is now anchored with `align(Alignment.BottomCenter)`, so it grows *up over* the stationary background instead of pushing the chart up.
+-   - Blackout overlay alpha changed from `0.55f * historyRevealOffset` (task-13's capped dim) to `historyRevealOffset`, so the chart is proportionally dimmed and **fully black at full reveal** (offset = 1f); dragging down reverses it cleanly back to 0.
+-   - The sheet's balance-row height now uses the same `BalanceBoxHeight` constant so background padding and sheet geometry can't drift apart. Drag logic, `historyRevealOffset` contract, and all test tags untouched.
+-   **`app/src/test/java/com/lorenzo/monefyme/ui/screen/HomeScreenDragHistoryTest.kt`**
+-   - Updated `pieChartDimIsProportionalToRevealOffsetAndNeverFullyFades` → `pieChartDimIsProportionalToRevealOffsetAndReachesFullBlack` (proportional, monotonic, alpha 1.0 at full reveal, restores at 0).
+-   - Updated `homeScreenDimsPieChartWithoutAlphaCrossfade` → `homeScreenDimsPieChartToFullBlackAtFullReveal` (forbids the old 0.55 cap, requires the full-black overlay, keeps click-wiring guards).
+-   - Added `pieChartBackgroundDoesNotResizeOrTranslateWithReveal` (no `weight(1f)`/Column stacking in the page, fixed-size background, `BalanceBoxHeight` padding, bottom-anchored sheet, height still offset-driven).
+-   - Added `monthSliderStaysOnTopAndIsNeverOverlappedByPieChart` (ticker composed before the weighted pager area, no translation in the page section).
+-   - Added `draggingHistoryDownRestoresPieChartToFullyVisible` (drag up/down reverses the blackout; full reveal = full blackout).
+-   Verified with `./gradlew testDebugUnitTest` — BUILD SUCCESSFUL, 311 tests green.
+-   STATUS: DONE Fixed HomeScreen pie-chart/history-sheet layout (fixed pie-chart background with bottom-anchored overlaying sheet, full fade-to-black at full reveal) in app/src/main/java/com/lorenzo/monefyme/ui/screen/HomeScreen.kt; updated task-13 dim tests and added 3 new tests in HomeScreenDragHistoryTest.kt; ./gradlew testDebugUnitTest passes (311 tests)
