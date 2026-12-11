@@ -19,6 +19,7 @@ Usage (from the repository root):
     python .harness-loop/runner.py --only tech-logos --no-color   # plain live output
 
     python .harness-loop/runner.py --model claude-haiku-4.5 --thinking high   # hosted model
+    python .harness-loop/runner.py --provider basalt                          # pick the provider
     python .harness-loop/runner.py --model unsloth/Qwen3.5-35B-A3B-UD-Q4_K_L   # local llama.cpp
 
 """
@@ -192,6 +193,7 @@ def color_requested(mode: str) -> bool:
 DEFAULT_CONFIG = {
     "pi_bin": "pi",
     "model": "",          # empty -> whatever Pi has configured
+    "provider": "",       # empty -> whatever Pi has configured
     "thinking": "",       # empty -> model default
     "tools": "",          # empty -> Pi default (read, bash, edit, write)
     "timeout_seconds": 1500,
@@ -465,6 +467,8 @@ def build_command(task: Task, cfg: dict, attempt: int, prior_note: str = "") -> 
         use("--append-system-prompt", RULES_FILE.relative_to(REPO).as_posix())
     if cfg["model"]:
         use("--model", cfg["model"])
+    if cfg["provider"]:
+        use("--provider", cfg["provider"])
     if cfg["thinking"]:
         use("--thinking", cfg["thinking"])
     if cfg["tools"]:
@@ -1422,6 +1426,7 @@ def main() -> int:
     parser.add_argument("--retry-failed", action="store_true", help="also pick up failed/blocked tasks")
     parser.add_argument("--keep-going-blocked", action="store_true", help="do not stop when a task reports BLOCKED")
     parser.add_argument("--model", help="Pi model, e.g. sonnet:high")
+    parser.add_argument("--provider", help="Pi provider, e.g. basalt")
     parser.add_argument("--thinking", help="off|minimal|low|medium|high|xhigh|max")
     parser.add_argument("--tools", help="Pi tool allowlist, e.g. read,grep,find,ls,edit,write")
     parser.add_argument("--timeout", type=int, help="seconds allowed per Pi session")
@@ -1523,6 +1528,7 @@ def main() -> int:
     cfg = load_config()
     for key, value in (
         ("model", args.model),
+        ("provider", args.provider),
         ("thinking", args.thinking),
         ("tools", args.tools),
         ("pi_bin", args.pi_bin),

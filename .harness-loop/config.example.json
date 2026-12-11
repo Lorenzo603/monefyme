@@ -1,6 +1,7 @@
 {
   "pi_bin": "pi",
   "model": "",
+  "provider": "",
   "thinking": "medium",
   "tools": "",
   "timeout_seconds": 1500,
