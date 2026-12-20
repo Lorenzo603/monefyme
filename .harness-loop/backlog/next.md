@@ -10,3 +10,9 @@ depends_on: nothing
 
 
 
+test backup to google drive
+
+instructions on how to create apk and install on real phone
+
+font size and general ui
+
