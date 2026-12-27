@@ -44,6 +44,7 @@ class BudgetRepositoryImpl(
                     displayName = entity.displayName,
                     iconName = entity.iconName,
                     colorArgb = entity.colorArgb,
+                    type = TransactionType.fromStorage(entity.type),
                 )
             }
         }
@@ -59,15 +60,15 @@ class BudgetRepositoryImpl(
         return transactionDao.observeExpenseSlicesByDateRange(start, end)
     }
 
-    override suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int): Boolean {
+    override suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int, type: TransactionType): Boolean {
         return withContext(ioDispatcher) {
-            val normalized = normalizeCategoryLookupName(displayName)
             val insertedId = categoryDao.insert(
                 CategoryEntity(
-                    normalizedName = normalized,
+                    normalizedName = normalizeCategoryLookupName(displayName),
                     displayName = normalizeCategoryDisplayName(displayName),
                     iconName = iconName,
                     colorArgb = colorArgb,
+                    type = type.name,
                 ),
             )
             insertedId != -1L
@@ -103,7 +104,7 @@ class BudgetRepositoryImpl(
         }
 
         return withContext(ioDispatcher) {
-            val categoryId = resolveCategoryId(draft.categoryName)
+            val categoryId = resolveCategoryId(draft.categoryName, draft.type)
             val entity = TransactionEntity(
                 id = transactionId ?: 0L,
                 dateEpochDay = draft.date.toEpochDay(),
@@ -135,7 +136,7 @@ class BudgetRepositoryImpl(
     override suspend fun importCsv(inputStream: InputStream): CsvImportResult {
         return withContext(ioDispatcher) {
             val parseResult = csvParser.parse(inputStream)
-            val categoryCache = mutableMapOf<String, Long>()
+            val categoryCache = mutableMapOf<Pair<String, TransactionType>, Long>()
             var insertedRows = 0
             var duplicateRows = 0
             var invalidRows = parseResult.invalidRows
@@ -159,7 +160,9 @@ class BudgetRepositoryImpl(
                 }
 
                 val transactionType = if (sign < 0) TransactionType.EXPENSE else TransactionType.INCOME
-                val categoryId = resolveCategoryId(row.category, categoryCache)
+                // The type derived from the amount sign decides which category is resolved or
+                // created: a positive row never reuses an EXPENSE-typed category of the name.
+                val categoryId = resolveCategoryId(row.category, transactionType, categoryCache)
                 val insertedId = transactionDao.insert(
                     TransactionEntity(
                         dateEpochDay = row.date.toEpochDay(),
@@ -194,18 +197,25 @@ class BudgetRepositoryImpl(
         }
     }
 
+    /**
+     * Resolves [rawCategoryName] to the id of the stored category with that normalized name and
+     * [type], inserting the category when it does not exist yet. Uniqueness (and therefore the
+     * cache key) is the pair (normalized name, type), so the same name may exist once per type.
+     */
     private suspend fun resolveCategoryId(
         rawCategoryName: String,
-        cache: MutableMap<String, Long>? = null,
+        type: TransactionType,
+        cache: MutableMap<Pair<String, TransactionType>, Long>? = null,
     ): Long {
         val displayName = normalizeCategoryDisplayName(rawCategoryName)
         val normalizedName = normalizeCategoryLookupName(displayName)
+        val cacheKey = normalizedName to type
 
-        cache?.get(normalizedName)?.let { return it }
+        cache?.get(cacheKey)?.let { return it }
 
-        val existing = categoryDao.findByNormalizedName(normalizedName)
+        val existing = categoryDao.findByNormalizedNameAndType(normalizedName, type.name)
         if (existing != null) {
-            cache?.set(normalizedName, existing.id)
+            cache?.set(cacheKey, existing.id)
             return existing.id
         }
 
@@ -213,16 +223,17 @@ class BudgetRepositoryImpl(
             CategoryEntity(
                 normalizedName = normalizedName,
                 displayName = displayName,
+                type = type.name,
             ),
         )
         val resolvedId = if (insertedId == -1L) {
-            categoryDao.findByNormalizedName(normalizedName)?.id
+            categoryDao.findByNormalizedNameAndType(normalizedName, type.name)?.id
                 ?: throw SQLException("Could not resolve category after insert conflict.")
         } else {
             insertedId
         }
 
-        cache?.set(normalizedName, resolvedId)
+        cache?.set(cacheKey, resolvedId)
         return resolvedId
     }
 

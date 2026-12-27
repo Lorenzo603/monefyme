@@ -121,7 +121,7 @@ class AddExpensePreselectedCategoryUiTest {
         override fun observeMonthExpenseSlices(month: YearMonth): Flow<List<ExpenseSlice>> =
             MutableStateFlow(emptyList())
 
-        override suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int): Boolean =
+        override suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int, type: TransactionType): Boolean =
             throw UnsupportedOperationException("not used by the add-expense screen")
 
         override suspend fun updateCategory(

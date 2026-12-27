@@ -84,6 +84,33 @@ class MonefyCsvExporterTest {
     }
 
     @Test
+    fun rowsOfTheSeededIncomeCategoriesExportWithPositiveAmountsInTheUnchangedLayout() {
+        // The exporter only knows transaction types, not category types: rows of the new
+        // income categories keep the exact 8-column layout and the sign derived from the type.
+        val csv = exportText(
+            listOf(
+                item(id = 1L, categoryName = "Deposits", amountCents = 10_000L, type = "INCOME", description = "refund"),
+                item(id = 2L, categoryName = "Savings", amountCents = 75_50L, type = "INCOME", description = "transfer"),
+                item(id = 3L, categoryName = "Food", amountCents = 5_000L, type = "EXPENSE", description = "groceries"),
+            ),
+        )
+
+        val rows = csv.trim().lines().drop(1)
+        assertEquals(
+            "03/11/2026,Cash,Deposits,100,EUR,100,EUR,refund",
+            rows[0],
+        )
+        assertEquals(
+            "03/11/2026,Cash,Savings,75.5,EUR,75.5,EUR,transfer",
+            rows[1],
+        )
+        assertEquals(
+            "03/11/2026,Cash,Food,-50,EUR,-50,EUR,groceries",
+            rows[2],
+        )
+    }
+
+    @Test
     fun amountsHaveNoTrailingZerosAndUseTheDotSeparator() {
         val csv = exportText(
             listOf(

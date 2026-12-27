@@ -9,6 +9,7 @@ import com.lorenzo.monefyme.data.model.TransactionListItem
 import com.lorenzo.monefyme.data.repository.BudgetRepository
 import com.lorenzo.monefyme.domain.CsvImportResult
 import com.lorenzo.monefyme.domain.TransactionDraft
+import com.lorenzo.monefyme.domain.TransactionType
 import java.io.IOException
 import java.io.InputStream
 import java.time.LocalDate
@@ -237,7 +238,7 @@ class DriveBackupControllerTest {
             MutableStateFlow(emptyList())
         override fun observeMonthExpenseSlices(month: YearMonth): Flow<List<ExpenseSlice>> =
             MutableStateFlow(emptyList())
-        override suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int) = true
+        override suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int, type: TransactionType) = true
         override suspend fun updateCategory(categoryId: Long, displayName: String, iconName: String, colorArgb: Int) = true
         override suspend fun deleteCategory(categoryId: Long) = true
         override suspend fun saveTransaction(transactionId: Long?, draft: TransactionDraft) = true

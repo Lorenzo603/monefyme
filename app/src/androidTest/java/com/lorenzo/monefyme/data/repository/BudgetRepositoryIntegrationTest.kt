@@ -94,6 +94,31 @@ class BudgetRepositoryIntegrationTest {
         assertEquals("House", item.displayName)
         assertEquals("Home", item.iconName)
         assertEquals(0xFF6EA9E6.toInt(), item.colorArgb)
+        assertEquals(TransactionType.EXPENSE, item.type)
+    }
+
+    @Test
+    fun sameCategoryNameCanExistOncePerTypeAndResolutionIsTypeAware() = runBlocking {
+        // An income and an expense transaction share the display name "Salary": the composite
+        // (normalizedName, type) uniqueness lets both categories coexist, and each transaction
+        // links the category matching its own type.
+        assertTrue(
+            repository.saveTransaction(
+                null,
+                draft(categoryName = "Salary", type = TransactionType.INCOME, amountCents = 250_000L, description = "payday"),
+            ),
+        )
+        assertTrue(repository.saveTransaction(null, draft(categoryName = "Salary", description = "salary expense")))
+
+        val categories = repository.observeCategories().first()
+        assertEquals(2, categories.size)
+        assertEquals(setOf(TransactionType.EXPENSE, TransactionType.INCOME), categories.map { it.type }.toSet())
+
+        val transactions = repository.observeMonthTransactions(YearMonth.of(2026, 2)).first()
+        val income = transactions.single { it.transactionType == TransactionType.INCOME }
+        val expense = transactions.single { it.transactionType == TransactionType.EXPENSE }
+        assertEquals(TransactionType.INCOME, categories.single { it.id == income.categoryId }.type)
+        assertEquals(TransactionType.EXPENSE, categories.single { it.id == expense.categoryId }.type)
     }
 
     @Test

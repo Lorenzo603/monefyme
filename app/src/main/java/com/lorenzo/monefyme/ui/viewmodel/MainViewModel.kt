@@ -60,12 +60,19 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
-     * Every category the picker can offer: the seeded ones in their declared order, the ones
-     * added later at the end, and always all the seeded ones even before they are stored.
+     * Every category the expense picker can offer: the seeded EXPENSE categories in their
+     * declared order, the stored ones added later at the end, and always all the seeded ones
+     * even before they are stored. Income categories never appear here.
      */
-    val pickerCategories: StateFlow<List<CategoryItem>> = repository.observeCategories()
-        .map(CategoryOrder::seededFirst)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoryOrder.seededFirst(emptyList()))
+    val expensePickerCategories: StateFlow<List<CategoryItem>> = pickerCategoriesFor(TransactionType.EXPENSE)
+
+    /** Like [expensePickerCategories] but for the income picker: only INCOME categories. */
+    val incomePickerCategories: StateFlow<List<CategoryItem>> = pickerCategoriesFor(TransactionType.INCOME)
+
+    private fun pickerCategoriesFor(type: TransactionType): StateFlow<List<CategoryItem>> =
+        repository.observeCategories()
+            .map { CategoryOrder.seededFirst(it, type) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoryOrder.seededFirst(emptyList(), type))
 
     private val _isImporting = MutableStateFlow(false)
     val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
@@ -240,13 +247,13 @@ class MainViewModel(
         }
     }
 
-    suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int): Boolean {
+    suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int, type: TransactionType = TransactionType.EXPENSE): Boolean {
         if (displayName.isBlank()) {
             _message.value = "Category name cannot be blank."
             return false
         }
         return try {
-            val saved = repository.saveCategory(displayName, iconName, colorArgb)
+            val saved = repository.saveCategory(displayName, iconName, colorArgb, type)
             _message.value = if (saved) "Category \"$displayName\" saved." else "Category \"$displayName\" already exists."
             saved
         } catch (e: Exception) {

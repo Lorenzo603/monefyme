@@ -381,7 +381,7 @@ fun HomeScreen(
         ) {
             CategoriesSidebar(
                 categories = allCategories,
-                onAddCategory = viewModel::saveCategory,
+                onAddCategory = { displayName, iconName, colorArgb -> viewModel.saveCategory(displayName, iconName, colorArgb) },
                 onEditCategory = viewModel::updateCategory,
                 onDeleteCategory = viewModel::deleteCategory,
                 onClose = { sidebarOpen = false },

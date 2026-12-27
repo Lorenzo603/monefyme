@@ -89,7 +89,14 @@ fun AddTransactionScreen(
 ) {
     val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now() }
-    val pickerCategories by viewModel.pickerCategories.collectAsStateWithLifecycle()
+    // The picker lists only the categories of this screen's transaction type: expenses on the
+    // "New expense" screen, incomes (Deposits, Salary, Savings, …) on the "New income" one.
+    val pickerCategoriesSource = if (type == TransactionType.INCOME) {
+        viewModel.incomePickerCategories
+    } else {
+        viewModel.expensePickerCategories
+    }
+    val pickerCategories by pickerCategoriesSource.collectAsStateWithLifecycle()
     var amountText by rememberSaveable { mutableStateOf("0") }
     var note by rememberSaveable { mutableStateOf("") }
     var showCategoryPicker by rememberSaveable { mutableStateOf(false) }
@@ -152,7 +159,9 @@ fun AddTransactionScreen(
     }
 
     val persistCategory: suspend (String, String, Int) -> Boolean = { displayName, iconName, colorArgb ->
-        val success = viewModel.saveCategory(displayName, iconName, colorArgb)
+        // A category added from this screen belongs to the screen's transaction type, so it
+        // shows up in this picker again right away.
+        val success = viewModel.saveCategory(displayName, iconName, colorArgb, type)
         if (success) showAddCategoryDialog = false
         success
     }

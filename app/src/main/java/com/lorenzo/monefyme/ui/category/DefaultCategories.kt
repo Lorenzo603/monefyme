@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LocalAtm
 import androidx.compose.material.icons.outlined.Paid
 import androidx.compose.material.icons.outlined.LocalBar
 import androidx.compose.material.icons.outlined.LocalCafe
@@ -19,12 +20,19 @@ import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.SportsSoccer
+import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.Train
+import androidx.compose.material.icons.outlined.Work
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.lorenzo.monefyme.domain.TransactionType
 
 object DefaultCategories {
 
+    /**
+     * Every category the app ships with, expenses first and then the income ones. The list is
+     * flat; each entry carries its [CategoryDef.type], and the pickers filter by it.
+     */
     val all: List<CategoryDef> = listOf(
         CategoryDef("Breakfast out", Icons.Outlined.BakeryDining, Color(0xFF99631E)),
         CategoryDef("Caffè offerti", Icons.Outlined.LocalCafe, Color(0xFFC49B00)),
@@ -43,6 +51,9 @@ object DefaultCategories {
         CategoryDef("Taxi", Icons.Outlined.LocalTaxi, Color(0xFFC78A00)),
         CategoryDef("Toiletry", Icons.Outlined.SelfImprovement, Color(0xFF5E7EA5)),
         CategoryDef("Bills", Icons.Outlined.Paid, Color(0xFFC49B00)),
+        CategoryDef("Deposits", Icons.Outlined.LocalAtm, Color(0xFF4CAF50), TransactionType.INCOME),
+        CategoryDef("Salary", Icons.Outlined.Work, Color(0xFF2E7D32), TransactionType.INCOME),
+        CategoryDef("Savings", Icons.Outlined.Savings, Color(0xFFD81B60), TransactionType.INCOME),
     )
 
     val fallbackIcon: ImageVector = Icons.Outlined.AccountBalanceWallet
@@ -57,8 +68,20 @@ object DefaultCategories {
         "housing" to "house",
     )
 
+    /** The category with this name regardless of type, or null when unknown. */
     fun findByName(name: String): CategoryDef? {
         val key = name.trim().lowercase()
         return byNormalizedName[key] ?: byNormalizedName[aliases[key]]
+    }
+
+    /**
+     * Like [findByName] but restricted to [type]: since the same display name may exist once per
+     * type, a name that only exists for the other type resolves to null instead of silently
+     * returning the wrong one.
+     */
+    fun findByName(name: String, type: TransactionType): CategoryDef? {
+        val key = name.trim().lowercase()
+        val canonicalKey = aliases[key] ?: key
+        return all.firstOrNull { it.type == type && (it.normalizedName == key || it.normalizedName == canonicalKey) }
     }
 }

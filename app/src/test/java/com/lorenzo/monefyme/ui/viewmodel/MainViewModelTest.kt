@@ -244,13 +244,27 @@ class MainViewModelTest {
         val vm = viewModel()
         backgroundScope.launch { vm.categories.collect {} }
         backgroundScope.launch { vm.allCategories.collect {} }
+        backgroundScope.launch { vm.expensePickerCategories.collect {} }
+        backgroundScope.launch { vm.incomePickerCategories.collect {} }
         repository.categoryNamesFlow.value = listOf("Food", "House")
-        repository.categoriesFlow.value = listOf(CategoryItem(id = 1L, displayName = "Food", iconName = null, colorArgb = null))
+        repository.categoriesFlow.value = listOf(
+            CategoryItem(id = 1L, displayName = "Food", iconName = null, colorArgb = null),
+            CategoryItem(id = 2L, displayName = "Salary", iconName = null, colorArgb = null, type = TransactionType.INCOME),
+        )
 
         assertEquals(listOf("Food", "House"), vm.categories.value)
-        assertEquals("Food", vm.allCategories.value.single().displayName)
-        // The picker always shows every seeded category even with an empty database.
-        assertTrue(vm.pickerCategories.value.any { it.displayName == "Breakfast out" })
+        assertEquals(setOf("Food", "Salary"), vm.allCategories.value.map { it.displayName }.toSet())
+        // The pickers always show every seeded category of their type even with an empty
+        // database, and never show categories of the other type.
+        val expensePicker = vm.expensePickerCategories.value
+        assertTrue(expensePicker.any { it.displayName == "Breakfast out" })
+        assertTrue(expensePicker.none { it.displayName in setOf("Deposits", "Salary", "Savings") })
+        // "Food" is seeded as an expense, so the stored row replaces the seeded placeholder.
+        assertEquals(1L, expensePicker.single { it.displayName == "Food" }.id)
+
+        val incomePicker = vm.incomePickerCategories.value
+        assertEquals(listOf("Deposits", "Salary", "Savings"), incomePicker.map { it.displayName })
+        assertEquals(2L, incomePicker.single { it.displayName == "Salary" }.id) // the stored row wins
     }
 
     // --- saving transactions ---------------------------------------------------
@@ -371,10 +385,25 @@ class MainViewModelTest {
 
         assertTrue(vm.saveCategory("Food", "ShoppingCart", 1))
         assertEquals("Category \"Food\" saved.", vm.message.value)
+        // Without an explicit type the category is an expense category.
+        assertEquals(TransactionType.EXPENSE, repository.savedCategories.single().type)
 
         repository.saveCategoryResult = false
         assertFalse(vm.saveCategory("Food", "ShoppingCart", 1))
         assertEquals("Category \"Food\" already exists.", vm.message.value)
+    }
+
+    @Test
+    fun saveCategoryPassesTheTypeToTheRepository() = runTest(testDispatcher) {
+        val vm = viewModel()
+
+        assertTrue(vm.saveCategory("Salary", "Work", 0xFF2E7D32.toInt(), TransactionType.INCOME))
+
+        val saved = repository.savedCategories.single()
+        assertEquals("Salary", saved.displayName)
+        assertEquals("Work", saved.iconName)
+        assertEquals(0xFF2E7D32.toInt(), saved.colorArgb)
+        assertEquals(TransactionType.INCOME, saved.type)
     }
 
     @Test
@@ -727,7 +756,8 @@ class MainViewModelTest {
         val requestedTransactionMonths = mutableListOf<YearMonth>()
         val savedDrafts = mutableListOf<Pair<Long?, TransactionDraft>>()
         val deletedIds = mutableListOf<Long>()
-        val savedCategories = mutableListOf<Triple<String, String, Int>>()
+        data class SavedCategory(val displayName: String, val iconName: String, val colorArgb: Int, val type: TransactionType)
+        val savedCategories = mutableListOf<SavedCategory>()
         data class CategoryUpdate(val categoryId: Long, val displayName: String, val iconName: String, val colorArgb: Int)
         val updatedCategories = mutableListOf<CategoryUpdate>()
         val deletedCategoryIds = mutableListOf<Long>()
@@ -762,9 +792,9 @@ class MainViewModelTest {
 
         override fun observeMonthExpenseSlices(month: YearMonth): Flow<List<ExpenseSlice>> = slicesFlow(month)
 
-        override suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int): Boolean {
+        override suspend fun saveCategory(displayName: String, iconName: String, colorArgb: Int, type: TransactionType): Boolean {
             saveCategoryError?.let { throw it }
-            savedCategories += Triple(displayName, iconName, colorArgb)
+            savedCategories += SavedCategory(displayName, iconName, colorArgb, type)
             return saveCategoryResult ?: true
         }
 

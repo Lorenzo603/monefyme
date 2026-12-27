@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 3,
-    "identityHash": "e41de7ec5427b31cf9d8bef28ba7e73d",
+    "identityHash": "fd37eeb335541e8dfa892265d88febd5",
     "entities": [
       {
         "tableName": "categories",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `normalizedName` TEXT NOT NULL, `displayName` TEXT NOT NULL, `iconName` TEXT, `colorArgb` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `normalizedName` TEXT NOT NULL, `displayName` TEXT NOT NULL, `iconName` TEXT, `colorArgb` INTEGER, `type` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -37,6 +37,12 @@
             "columnName": "colorArgb",
             "affinity": "INTEGER",
             "notNull": false
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -47,13 +53,14 @@
         },
         "indices": [
           {
-            "name": "index_categories_normalizedName",
+            "name": "index_categories_normalizedName_type",
             "unique": true,
             "columnNames": [
-              "normalizedName"
+              "normalizedName",
+              "type"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_categories_normalizedName` ON `${TABLE_NAME}` (`normalizedName`)"
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_categories_normalizedName_type` ON `${TABLE_NAME}` (`normalizedName`, `type`)"
           }
         ],
         "foreignKeys": []
@@ -146,7 +153,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e41de7ec5427b31cf9d8bef28ba7e73d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'fd37eeb335541e8dfa892265d88febd5')"
     ]
   }
 }

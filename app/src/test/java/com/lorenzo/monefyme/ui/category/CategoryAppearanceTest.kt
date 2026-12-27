@@ -2,6 +2,7 @@ package com.lorenzo.monefyme.ui.category
 
 import androidx.compose.ui.graphics.Color
 import com.lorenzo.monefyme.data.model.CategoryItem
+import com.lorenzo.monefyme.domain.TransactionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -11,7 +12,8 @@ class CategoryAppearanceTest {
         displayName: String,
         iconName: String? = null,
         colorArgb: Int? = null,
-    ) = CategoryItem(id = 1L, displayName = displayName, iconName = iconName, colorArgb = colorArgb)
+        type: TransactionType = TransactionType.EXPENSE,
+    ) = CategoryItem(id = 1L, displayName = displayName, iconName = iconName, colorArgb = colorArgb, type = type)
 
     @Test
     fun storedIconNameWinsOverEverythingElse() {
@@ -50,5 +52,20 @@ class CategoryAppearanceTest {
     @Test
     fun unknownCategoryWithoutStoredColorUsesTheFallbackColor() {
         assertEquals(DefaultCategories.fallbackColor, item("Yachts").resolveColor())
+    }
+
+    @Test
+    fun incomeCategoryResolvesTheIncomeDefaultWithoutStoredAppearance() {
+        val salaryDefault = requireNotNull(DefaultCategories.findByName("Salary", TransactionType.INCOME))
+
+        assertSame(salaryDefault.icon, item("Salary", type = TransactionType.INCOME).resolveIcon())
+        assertEquals(salaryDefault.color, item("Salary", type = TransactionType.INCOME).resolveColor())
+    }
+
+    @Test
+    fun nameThatOnlyExistsForTheOtherTypeFallsBack() {
+        // "Food" is an expense default only; an income category named "Food" has no default.
+        assertSame(DefaultCategories.fallbackIcon, item("Food", type = TransactionType.INCOME).resolveIcon())
+        assertEquals(DefaultCategories.fallbackColor, item("Food", type = TransactionType.INCOME).resolveColor())
     }
 }

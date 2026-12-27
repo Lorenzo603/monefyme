@@ -15,6 +15,9 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE normalizedName = :normalizedName LIMIT 1")
     suspend fun findByNormalizedName(normalizedName: String): CategoryEntity?
 
+    @Query("SELECT * FROM categories WHERE normalizedName = :normalizedName AND type = :type LIMIT 1")
+    suspend fun findByNormalizedNameAndType(normalizedName: String, type: String): CategoryEntity?
+
     @Query("SELECT * FROM categories WHERE id = :categoryId LIMIT 1")
     suspend fun findById(categoryId: Long): CategoryEntity?
 

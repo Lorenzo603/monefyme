@@ -40,8 +40,13 @@ class BudgetRepositoryImplTest {
         repository = BudgetRepositoryImpl(categoryDao, transactionDao)
     }
 
-    private fun seedCategory(displayName: String, iconName: String? = null, colorArgb: Int? = null): Long {
-        return runBlocking { categoryDao.insert(CategoryEntity(normalizedName = displayName.lowercase(), displayName = displayName, iconName = iconName, colorArgb = colorArgb)) }
+    private fun seedCategory(
+        displayName: String,
+        iconName: String? = null,
+        colorArgb: Int? = null,
+        type: TransactionType = TransactionType.EXPENSE,
+    ): Long {
+        return runBlocking { categoryDao.insert(CategoryEntity(normalizedName = displayName.lowercase(), displayName = displayName, iconName = iconName, colorArgb = colorArgb, type = type.name)) }
     }
 
     // --- queries ---------------------------------------------------------------
@@ -63,6 +68,19 @@ class BudgetRepositoryImplTest {
         assertEquals("Food", item.displayName)
         assertEquals("ShoppingCart", item.iconName)
         assertEquals(0xFFDE6CA5.toInt(), item.colorArgb)
+        assertEquals(TransactionType.EXPENSE, item.type)
+    }
+
+    @Test
+    fun observeCategoriesMapsStoredTypeOntoCategoryItems() = runBlocking {
+        val expenseId = seedCategory("Food")
+        val incomeId = seedCategory("Salary", type = TransactionType.INCOME)
+
+        val items = repository.observeCategories().first().associateBy { it.displayName }
+        assertEquals(expenseId, items["Food"]!!.id)
+        assertEquals(TransactionType.EXPENSE, items["Food"]!!.type)
+        assertEquals(incomeId, items["Salary"]!!.id)
+        assertEquals(TransactionType.INCOME, items["Salary"]!!.type)
     }
 
     @Test
@@ -108,6 +126,27 @@ class BudgetRepositoryImplTest {
         seedCategory("Food")
 
         assertFalse(repository.saveCategory("  FOOD ", "ShoppingCart", 0))
+    }
+
+    @Test
+    fun saveCategoryStoresTheGivenType() = runBlocking {
+        assertTrue(repository.saveCategory("Salary", "Work", 0xFF2E7D32.toInt(), TransactionType.INCOME))
+
+        val stored = categoryDao.findByNormalizedNameAndType("salary", "INCOME")
+        assertNotNull(stored)
+        assertEquals("Salary", stored!!.displayName)
+        assertEquals("INCOME", stored.type)
+    }
+
+    @Test
+    fun saveCategoryAllowsTheSameNameOncePerType() = runBlocking {
+        assertTrue(repository.saveCategory("Salary", "Work", 0, TransactionType.INCOME))
+        assertTrue(repository.saveCategory("Salary", "Work", 0, TransactionType.EXPENSE))
+
+        assertEquals(2, categoryDao.stored.size)
+        // A duplicate within the same type is still rejected.
+        assertFalse(repository.saveCategory("  SALARY ", "Work", 0, TransactionType.INCOME))
+        assertEquals(2, categoryDao.stored.size)
     }
 
     // --- update category -------------------------------------------------------
@@ -207,6 +246,55 @@ class BudgetRepositoryImplTest {
         assertTrue(repository.saveTransaction(null, draft(categoryName = "Yachts")))
 
         assertNotNull(categoryDao.findByNormalizedName("yachts"))
+        assertEquals(1, categoryDao.stored.size)
+    }
+
+    @Test
+    fun saveTransactionIncomeResolvesAnIncomeCategoryAndNeverReusesAnExpenseOneOfTheSameName() = runBlocking {
+        val expenseSalaryId = seedCategory("Salary") // an expense category named Salary
+
+        assertTrue(
+            repository.saveTransaction(
+                null,
+                draft(categoryName = "Salary", type = TransactionType.INCOME, amountCents = 250_000L),
+            ),
+        )
+
+        val stored = transactionDao.queries.single()
+        assertEquals("INCOME", stored.type)
+        val category = categoryDao.findById(stored.categoryId)
+        assertNotNull(category)
+        assertEquals("Salary", category!!.displayName)
+        assertEquals("INCOME", category.type)
+        // The expense "Salary" stays untouched; a separate income one was created.
+        assertEquals(2, categoryDao.stored.size)
+        assertNotNull(categoryDao.findById(expenseSalaryId))
+    }
+
+    @Test
+    fun saveTransactionExpenseDoesNotReuseAnIncomeCategoryOfTheSameName() = runBlocking {
+        seedCategory("Salary", type = TransactionType.INCOME)
+
+        assertTrue(repository.saveTransaction(null, draft(categoryName = "Salary")))
+
+        val stored = transactionDao.queries.single()
+        assertEquals("EXPENSE", stored.type)
+        assertEquals("EXPENSE", categoryDao.findById(stored.categoryId)!!.type)
+        assertEquals(2, categoryDao.stored.size)
+    }
+
+    @Test
+    fun saveTransactionIncomeReusesAnExistingIncomeCategoryIgnoringCase() = runBlocking {
+        val incomeSalaryId = seedCategory("Salary", type = TransactionType.INCOME)
+
+        assertTrue(
+            repository.saveTransaction(
+                null,
+                draft(categoryName = "  salary ", type = TransactionType.INCOME),
+            ),
+        )
+
+        assertEquals(incomeSalaryId, transactionDao.queries.single().categoryId)
         assertEquals(1, categoryDao.stored.size)
     }
 
@@ -324,6 +412,71 @@ class BudgetRepositoryImplTest {
     }
 
     @Test
+    fun importCsvResolvesCategoriesByAmountSign() = runBlocking {
+        val csv = """
+            date,account,category,amount,currency,converted amount,currency,description
+            01/02/2026,Cash,Food,-10,EUR,-10,EUR,groceries
+            02/02/2026,Bank,Salary,2500,EUR,2500,EUR,payday
+            03/02/2026,Bank,Deposits,100,EUR,100,EUR,refund
+        """.trimIndent()
+
+        val result = repository.importCsv(csv.byteInputStream())
+
+        assertEquals(3, result.insertedRows)
+        val groceries = transactionDao.queries.single { it.description == "groceries" }
+        val payday = transactionDao.queries.single { it.description == "payday" }
+        val refund = transactionDao.queries.single { it.description == "refund" }
+        assertEquals("EXPENSE", groceries.type)
+        assertEquals("INCOME", payday.type)
+        assertEquals("INCOME", refund.type)
+        assertEquals("EXPENSE", categoryDao.findById(groceries.categoryId)!!.type)
+        assertEquals("INCOME", categoryDao.findById(payday.categoryId)!!.type)
+        assertEquals("INCOME", categoryDao.findById(refund.categoryId)!!.type)
+    }
+
+    @Test
+    fun importCsvPositiveAmountDoesNotReuseAnExpenseCategoryOfTheSameName() = runBlocking {
+        seedCategory("Salary") // expense only
+
+        val csv = """
+            date,account,category,amount,currency,converted amount,currency,description
+            02/02/2026,Bank,Salary,2500,EUR,2500,EUR,payday
+        """.trimIndent()
+        repository.importCsv(csv.byteInputStream())
+
+        val income = transactionDao.queries.single()
+        assertEquals("INCOME", income.type)
+        val category = categoryDao.findById(income.categoryId)!!
+        assertEquals("Salary", category.displayName)
+        assertEquals("INCOME", category.type)
+        // The expense "Salary" stays; an income "Salary" was created instead of reusing it.
+        assertEquals(2, categoryDao.stored.size)
+    }
+
+    @Test
+    fun importCsvReusesOneCategoryPerNameAndType() = runBlocking {
+        val csv = """
+            date,account,category,amount,currency,converted amount,currency,description
+            01/02/2026,Cash,Salary,-10,EUR,-10,EUR,expense one
+            02/02/2026,Cash,SALARY,-20,EUR,-20,EUR,expense two
+            03/02/2026,Bank,salary,30,EUR,30,EUR,income one
+            04/02/2026,Bank,Salary,40,EUR,40,EUR,income two
+        """.trimIndent()
+
+        val result = repository.importCsv(csv.byteInputStream())
+
+        assertEquals(4, result.insertedRows)
+        // One EXPENSE and one INCOME "salary" category, each reused by its rows.
+        assertEquals(2, categoryDao.stored.size)
+        assertEquals(1, categoryDao.stored.count { it.type == "EXPENSE" })
+        assertEquals(1, categoryDao.stored.count { it.type == "INCOME" })
+        val expenseCategoryIds = transactionDao.queries.filter { it.type == "EXPENSE" }.map { it.categoryId }
+        val incomeCategoryIds = transactionDao.queries.filter { it.type == "INCOME" }.map { it.categoryId }
+        assertEquals(1, expenseCategoryIds.distinct().size)
+        assertEquals(1, incomeCategoryIds.distinct().size)
+    }
+
+    @Test
     fun importCsvAllowsDuplicateRowsWithSameContent() = runBlocking {
         val csv = """
             date,account,category,amount,currency,converted amount,currency,description
@@ -363,7 +516,7 @@ class BudgetRepositoryImplTest {
     @Test
     fun exportCsvWritesHeaderAndEveryTransactionAcrossAllMonths() = runBlocking {
         seedCategory("Food")
-        seedCategory("Salary")
+        seedCategory("Salary", type = TransactionType.INCOME)
         transactionDao.queries += TransactionEntity(
             id = 1L,
             dateEpochDay = LocalDate.of(2026, 11, 3).toEpochDay(),
@@ -430,6 +583,40 @@ class BudgetRepositoryImplTest {
         }
     }
 
+    @Test
+    fun exportCsvRoundTripsIncomeRowsAndSeededIncomeCategories() = runBlocking {
+        val csv = """
+            date,account,category,amount,currency,converted amount,currency,description
+            01/02/2026,Cash,Food,-10,EUR,-10,EUR,groceries
+            02/02/2026,Bank,Salary,2500,EUR,2500,EUR,payday
+            03/02/2026,Bank,Savings,75.5,EUR,75.5,EUR,transfer
+        """.trimIndent()
+
+        val first = repository.importCsv(csv.byteInputStream())
+        assertEquals(3, first.insertedRows)
+
+        val exported = repository.exportCsv().toString(Charsets.UTF_8)
+        // Income rows export as positive amounts, expenses as negative.
+        val rows = exported.trim().lines().drop(1)
+        assertTrue(rows.any { it.contains(",Salary,2500,") })
+        assertTrue(rows.any { it.contains(",Savings,75.5,") })
+        assertTrue(rows.any { it.contains(",Food,-10,") })
+
+        // Re-importing the export into a fresh database preserves types and categories.
+        val freshCategoryDao = FakeCategoryDao()
+        val freshTransactionDao = FakeTransactionDao(freshCategoryDao)
+        val freshRepository = BudgetRepositoryImpl(freshCategoryDao, freshTransactionDao)
+        val second = freshRepository.importCsv(exported.byteInputStream())
+
+        assertEquals(first.insertedRows, second.insertedRows)
+        assertEquals(3, freshTransactionDao.queries.size)
+        assertEquals(2, freshTransactionDao.queries.count { it.type == "INCOME" })
+        assertEquals(1, freshTransactionDao.queries.count { it.type == "EXPENSE" })
+        assertEquals(1, freshCategoryDao.stored.count { it.type == "INCOME" && it.normalizedName == "salary" })
+        assertEquals(1, freshCategoryDao.stored.count { it.type == "INCOME" && it.normalizedName == "savings" })
+        assertEquals(1, freshCategoryDao.stored.count { it.type == "EXPENSE" && it.normalizedName == "food" })
+    }
+
     // --- fakes -----------------------------------------------------------------
 
     private class FakeCategoryDao : CategoryDao {
@@ -441,11 +628,15 @@ class BudgetRepositoryImplTest {
         override suspend fun findByNormalizedName(normalizedName: String): CategoryEntity? =
             stored.firstOrNull { it.normalizedName == normalizedName }
 
+        override suspend fun findByNormalizedNameAndType(normalizedName: String, type: String): CategoryEntity? =
+            stored.firstOrNull { it.normalizedName == normalizedName && it.type == type }
+
         override suspend fun findById(categoryId: Long): CategoryEntity? =
             stored.firstOrNull { it.id == categoryId }
 
         override suspend fun insert(category: CategoryEntity): Long {
-            if (stored.any { it.normalizedName == category.normalizedName }) return -1L
+            // Mirrors the composite unique index (normalizedName, type).
+            if (stored.any { it.normalizedName == category.normalizedName && it.type == category.type }) return -1L
             val entity = category.copy(id = nextId++)
             stored += entity
             return entity.id
